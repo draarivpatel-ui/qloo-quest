@@ -68,7 +68,6 @@ h2 { font-size: 1.05rem; margin-bottom: 10px; color: var(--teal); font-weight: 6
 .brand { display: flex; align-items: center; gap: 12px; }
 .mark { width: 38px; height: 38px; color: var(--teal); }
 .mark path { color: var(--amber); }
-.tag { margin: 2px 0 0; color: var(--muted); font-size: 0.82rem; }
 
 .controls { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .judge { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
@@ -313,3 +312,33 @@ legend { color: var(--muted); padding: 0 6px; font-size: 0.82rem; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Deduction inspector: ranked questions, confidence readout and Bayes chain. */
+.deduction-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.deduction-summary .dcell {
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.deduction-summary b { display: block; color: var(--amber); font: 700 1.05rem/1.25 ui-monospace, monospace; }
+.deduction-summary span { color: var(--muted); font-size: 0.76rem; }
+.deduction details { border-top: 1px solid var(--line); padding: 9px 0; }
+.deduction summary { cursor: pointer; color: var(--text); font-size: 0.86rem; }
+.deduction summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.ranking, .bayes { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 7px; }
+.ranking li, .bayes li {
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+}
+.ranking li.top { border-color: var(--teal); }
+.ranking .gain { color: var(--teal); font-family: ui-monospace, monospace; }
+.bayes .chain { color: var(--muted); font-family: ui-monospace, monospace; font-size: 0.76rem; word-break: break-word; }

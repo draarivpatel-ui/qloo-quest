@@ -4,6 +4,9 @@ const assert = require('node:assert/strict');
 const Q = require('../engine.js');
 
 const allClueIds = (c) => c.clues.map((k) => k.id);
+// Feed a state its first n clue ids without spending, to clear the
+// minimum-evidence bar while leaving the full inquiry budget intact.
+const grantClues = (g, n) => g.discovered.push.apply(g.discovered, allClueIds(g.caseObj).slice(0, n));
 
 test('Engine 01: twelve taste dimensions are defined', () => {
   assert.equal(Q.TAGS.length, 12);
@@ -314,8 +317,10 @@ test('Engine 43: solveFull never stops before four clues', () => {
 
 test('Engine 44: a correct accusation outscores a wrong one', () => {
   const c = Q.CASES[0];
-  const good = Q.accuse(Q.newGame(c), 's2', 'berlin');
-  const bad = Q.accuse(Q.newGame(c), 's1', 'tokyo');
+  const ga = Q.newGame(c), gb = Q.newGame(c);
+  grantClues(ga, 4); grantClues(gb, 4);
+  const good = Q.accuse(ga, 's2', 'berlin');
+  const bad = Q.accuse(gb, 's1', 'tokyo');
   assert.ok(good.score > bad.score);
   assert.equal(good.personaOk, true);
   assert.equal(bad.personaOk, false);
@@ -323,8 +328,10 @@ test('Engine 44: a correct accusation outscores a wrong one', () => {
 
 test('Engine 45: naming the wrong city costs exactly 400 points', () => {
   const c = Q.CASES[0];
-  const right = Q.accuse(Q.newGame(c), 's2', 'berlin');
-  const wrong = Q.accuse(Q.newGame(c), 's2', 'cairo');
+  const ga = Q.newGame(c), gb = Q.newGame(c);
+  grantClues(ga, 4); grantClues(gb, 4);
+  const right = Q.accuse(ga, 's2', 'berlin');
+  const wrong = Q.accuse(gb, 's2', 'cairo');
   assert.equal(right.score - wrong.score, 400);
   assert.equal(wrong.cityOk, false);
 });
@@ -334,11 +341,13 @@ test('Engine 46: leftover inquiries add 120 points each', () => {
   const a = Q.newGame(c);
   const b = Q.newGame(c);
   Q.ask(b, 'w1', 't1');
+  grantClues(a, 4); grantClues(b, 3);
   assert.equal(Q.accuse(a, 's2', 'berlin').score - Q.accuse(b, 's2', 'berlin').score, 120);
 });
 
 test('Engine 47: a closed case refuses further questions and accusations', () => {
   const g = Q.newGame(Q.CASES[0]);
+  grantClues(g, 4);
   Q.accuse(g, 's2', 'berlin');
   assert.equal(Q.ask(g, 'w1', 't1').reason, 'case-closed');
   assert.equal(Q.accuse(g, 's1', 'tokyo').reason, 'case-closed');

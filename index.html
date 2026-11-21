@@ -22,7 +22,6 @@
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="14" cy="14" r="7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 19l7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
     <div>
       <h1>QlooQuest</h1>
-      <p class="tag">An agentic cultural mystery and taste-detective game</p>
     </div>
   </div>
 
@@ -88,6 +87,20 @@
   <section class="panel evidence" aria-labelledby="h-ev">
     <h2 id="h-ev">Evidence board</h2>
     <ol id="clue-board" class="clues"></ol>
+  </section>
+
+  <section class="panel deduction" aria-labelledby="h-ded">
+    <h2 id="h-ded">Deduction inspector</h2>
+    <p class="hint-line">Every remaining question is ranked by expected information gain. The shortlist and the Bayes chain show exactly why the crew picked one.</p>
+    <div id="deduction-summary" class="deduction-summary" aria-live="polite"></div>
+    <details id="ranking-details">
+      <summary>Question ranking (<span id="ranking-count">0</span>)</summary>
+      <ol id="ranking-list" class="ranking"></ol>
+    </details>
+    <details id="bayes-details">
+      <summary>Bayes chain (<span id="bayes-count">0</span> updates)</summary>
+      <ol id="bayes-list" class="bayes"></ol>
+    </details>
   </section>
 
 </div>

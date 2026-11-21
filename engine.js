@@ -157,6 +157,7 @@
   function hubById(id) { return HUB_INDEX[id] || null; }
 
   function cosine(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return 0;
     var dot = 0, na = 0, nb = 0;
     for (var i = 0; i < a.length; i += 1) {
       dot += a[i] * b[i];
@@ -169,11 +170,13 @@
 
   function tagSet(vec, threshold) {
     var out = [];
+    if (!Array.isArray(vec)) return out;
     for (var i = 0; i < vec.length; i += 1) if (vec[i] >= threshold) out.push(i);
     return out;
   }
 
   function jaccard(a, b, threshold) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return 0;
     var t = threshold === undefined ? 0.3 : threshold;
     var sa = tagSet(a, t), sb = tagSet(b, t);
     if (!sa.length && !sb.length) return 0;
@@ -183,15 +186,17 @@
   }
 
   // Blend of the two measures: 70 percent cosine on weighted tag vectors, 30 percent
-  // Jaccard on the strong-tag sets. Both inputs are objects with a `vec` array.
+  // Jaccard on the strong-tag sets. Both inputs are objects with a `vec` array;
+  // anything else (null, missing vec, foreign shape) counts as no affinity.
   function affinity(a, b) {
+    if (!a || !b || !Array.isArray(a.vec) || !Array.isArray(b.vec)) return 0;
     return round(0.7 * cosine(a.vec, b.vec) + 0.3 * jaccard(a.vec, b.vec), 6);
   }
 
   function profileOf(likeIds) {
     var vec = new Array(TAGS.length).fill(0);
     var n = 0;
-    likeIds.forEach(function (id) {
+    (Array.isArray(likeIds) ? likeIds : []).forEach(function (id) {
       var e = ENTITY_INDEX[id];
       if (!e) return;
       n += 1;
@@ -240,6 +245,7 @@
   }
 
   function extractClue(clue) {
+    clue = clue || {};
     var text = clue.text || '';
     var entities = findEntitiesInText(text);
     var city = hubCityFrom(text);
@@ -275,6 +281,7 @@
   }
 
   function clueVector(caseObj, clue) {
+    if (!clue) return caseObj.suspects.map(function () { return 1; });
     var f = clue._facts || (clue._facts = extractClue(clue));
     return caseObj.suspects.map(function (s) {
       var l = 1;
@@ -296,6 +303,7 @@
   }
 
   function entropy(p) {
+    if (!Array.isArray(p)) return 0;
     var h = 0;
     p.forEach(function (x) { if (x > 0) h -= x * Math.log2(x); });
     return h;
@@ -303,7 +311,7 @@
 
   function posteriorFor(caseObj, clueIds) {
     var post = caseObj.suspects.map(function () { return 1 / caseObj.suspects.length; });
-    clueIds.forEach(function (cid) {
+    (clueIds || []).forEach(function (cid) {
       var clue = caseObj.clueIndex[cid];
       if (!clue) return;
       var v = clueVector(caseObj, clue);
@@ -314,7 +322,69 @@
 
   function posterior(state) { return posteriorFor(state.caseObj, state.discovered); }
 
+  // Posterior as labelled rows, with a stable ranking by probability then id.
+  function posteriorTable(caseObj, clueIds) {
+    if (!caseObj || !Array.isArray(caseObj.suspects)) return { rows: [], entropyBits: 0, maxProbability: 0 };
+    var post = posteriorFor(caseObj, clueIds);
+    var rows = caseObj.suspects.map(function (s, i) {
+      return { suspect: s.id, name: s.name, hub: s.hub, probability: round(post[i], 6) };
+    });
+    rows.sort(function (a, b) { return b.probability - a.probability || (a.suspect < b.suspect ? -1 : 1); });
+    return { rows: rows, entropyBits: round(entropy(post), 6), maxProbability: rows[0] ? rows[0].probability : 0 };
+  }
+
+  // Independent, explicit Bayes update. posteriorFor folds likelihoods into a
+  // normalized vector; this version keeps the prior, per-clue likelihood and
+  // intermediate posterior visible so the arithmetic can be audited.
+  function bayesTrace(caseObj, clueIds) {
+    var n = caseObj.suspects.length;
+    var post = caseObj.suspects.map(function () { return 1 / n; });
+    var steps = [{ clue: null, prior: post.slice(), likelihood: null, posterior: post.slice() }];
+    (clueIds || []).forEach(function (cid) {
+      var clue = caseObj.clueIndex[cid];
+      if (!clue) return;
+      var vec = clueVector(caseObj, clue);
+      var products = post.map(function (p, i) { return p * vec[i]; });
+      var sum = products.reduce(function (a, b) { return a + b; }, 0);
+      var next = sum ? products.map(function (x) { return x / sum; }) : post.map(function () { return 1 / n; });
+      steps.push({
+        clue: cid,
+        prior: post.map(function (x) { return round(x, 6); }),
+        likelihood: vec.map(function (x) { return round(x, 6); }),
+        normalization: round(sum, 6),
+        entropyBefore: round(entropy(post), 6),
+        entropyAfter: round(entropy(next), 6),
+        posterior: next.map(function (x) { return round(x, 6); })
+      });
+      post = next;
+    });
+    return { steps: steps, final: post, entropyBits: round(entropy(post), 6) };
+  }
+
+  // Leave-one-out influence of each discovered clue: the total variation
+  // distance between the posterior with every clue and the posterior with
+  // this clue removed. direction names the suspect the clue pushes toward most.
+  function clueInfluence(caseObj, clueIds) {
+    var n = caseObj.suspects.length;
+    var full = posteriorFor(caseObj, clueIds);
+    return (clueIds || []).map(function (cid) {
+      var without = posteriorFor(caseObj, clueIds.filter(function (x) { return x !== cid; }));
+      var tv = 0;
+      var dir = null, bestShift = -Infinity;
+      for (var i = 0; i < n; i += 1) {
+        var d = full[i] - without[i];
+        tv += Math.abs(d);
+        if (d > bestShift) { bestShift = d; dir = caseObj.suspects[i] ? caseObj.suspects[i].id : null; }
+      }
+      return { clue: cid, totalVariation: round(tv / 2, 6), direction: dir };
+    }).sort(function (a, b) { return b.totalVariation - a.totalVariation || (a.clue < b.clue ? -1 : 1); });
+  }
+
   function expectedInfoGain(post, vec) {
+    if (!Array.isArray(post) || !Array.isArray(vec) || !post.length || post.length !== vec.length) return 0;
+    for (var k = 0; k < post.length; k += 1) {
+      if (!isFinite(post[k]) || !isFinite(vec[k]) || post[k] < 0 || vec[k] < 0 || vec[k] > 1) return 0;
+    }
     var p = 0;
     for (var i = 0; i < post.length; i += 1) p += post[i] * vec[i];
     var pos = normalize(post.map(function (x, i) { return x * vec[i]; }));
@@ -674,10 +744,11 @@
     var key = witnessId + ':' + topicId;
     if (state.asked.indexOf(key) !== -1) return { ok: false, reason: 'already-asked' };
     if (state.spent >= state.budget) return { ok: false, reason: 'budget-exhausted' };
+    var clue = state.caseObj.clueIndex[hit.topic.clueId];
+    if (!clue) return { ok: false, reason: 'missing-clue' };
     state.spent += 1;
     state.asked.push(key);
     state.discovered.push(hit.topic.clueId);
-    var clue = state.caseObj.clueIndex[hit.topic.clueId];
     return { ok: true, clue: clue, witness: hit.witness, question: hit.topic.question, remaining: state.budget - state.spent };
   }
 
@@ -691,19 +762,28 @@
     return out;
   }
 
-  function recommendNext(state) {
+  // Every remaining question scored by expected information gain and ordered
+  // the same way everywhere: raw gain descending, witness+topic id ascending.
+  // recommendNext and questionRanking both consume this, so the winner and its
+  // reported gain can never drift apart.
+  function rankedTopics(state) {
     var post = posterior(state);
-    var best = null;
-    remainingTopics(state).forEach(function (r) {
+    return remainingTopics(state).map(function (r) {
       var clue = state.caseObj.clueIndex[r.topic.clueId];
-      var ig = expectedInfoGain(post, clueVector(state.caseObj, clue));
-      if (!best || ig > best.gain + 1e-12 || (Math.abs(ig - best.gain) <= 1e-12 && (r.witness.id + r.topic.id) < (best.witness.id + best.topic.id))) {
-        best = { witness: r.witness, topic: r.topic, gain: ig };
-      }
+      return {
+        witness: r.witness, topic: r.topic, clue: r.topic.clueId,
+        gain: expectedInfoGain(post, clueVector(state.caseObj, clue))
+      };
+    }).sort(function (a, b) {
+      return b.gain - a.gain || (a.witness.id + a.topic.id < b.witness.id + b.topic.id ? -1 : 1);
     });
-    if (!best) return null;
-    best.gain = round(best.gain, 4);
-    return best;
+  }
+
+  function recommendNext(state) {
+    if (!state || state.over || state.spent >= state.budget) return null;
+    var top = rankedTopics(state)[0];
+    if (!top) return null;
+    return { witness: top.witness, topic: top.topic, gain: round(top.gain, 6) };
   }
 
   /* ---------- the 3-agent crew ---------- */
@@ -721,7 +801,7 @@
     var suspects = c.suspects.map(function (s, i) { return { id: s.id, name: s.name, hub: s.hub, probability: round(post[i], 4) }; });
     var ents = [];
     facts.forEach(function (f) { f.entities.forEach(function (id) { if (ents.indexOf(id) === -1) ents.push(id); }); });
-    var entities = ents.map(function (id) {
+    var entities = ents.filter(function (id) { return !!ENTITY_INDEX[id]; }).map(function (id) {
       var e = ENTITY_INDEX[id];
       var polarity = 'like';
       facts.forEach(function (f) { if (f.entities.indexOf(id) !== -1 && f.kind === 'avoid') polarity = 'avoid'; });
@@ -797,10 +877,122 @@
   }
 
   function topSuspect(state) {
+    if (!state.caseObj.suspects.length) return null;
     var post = posterior(state);
     var best = 0;
     for (var i = 1; i < post.length; i += 1) if (post[i] > post[best]) best = i;
     return { suspect: state.caseObj.suspects[best], probability: post[best], index: best };
+  }
+
+  // Rank every remaining question by expected information gain. recommendNext
+  // returns only the winner; this exposes the full, deterministic shortlist that
+  // the UI can display as an explanation of why one question was chosen.
+  function questionRanking(state) {
+    var post = posterior(state);
+    var rows = rankedTopics(state).map(function (t) {
+      return {
+        witness: t.witness.id, witnessName: t.witness.name,
+        topic: t.topic.id, question: t.topic.question, clue: t.clue,
+        infoGainBits: round(t.gain, 6)
+      };
+    });
+    return { entropyBefore: round(entropy(post), 6), rows: rows };
+  }
+
+  // A compact, fully inspectable explanation of the current deduction.
+  function explainCase(state) {
+    var c = state.caseObj;
+    var table = posteriorTable(c, state.discovered);
+    var ranking = questionRanking(state);
+    var trace = bayesTrace(c, state.discovered);
+    var influence = clueInfluence(c, state.discovered);
+    var lead = table.rows[0];
+    var runner = table.rows[1];
+    return {
+      caseId: c.id,
+      cluesFound: state.discovered.length,
+      inquiriesLeft: state.budget - state.spent,
+      entropyBits: table.entropyBits,
+      lead: lead || null,
+      margin: lead && runner ? round(lead.probability - runner.probability, 6) : 0,
+      confidence: lead ? (lead.probability >= 0.9 ? 'decisive' : lead.probability >= 0.6 ? 'strong' : lead.probability >= 0.4 ? 'leaning' : 'open') : 'open',
+      mostInfluentialClue: influence.length ? influence[0].clue : null,
+      nextQuestion: !state.over && state.spent < state.budget && ranking.rows.length ? ranking.rows[0] : null,
+      nextInfoGainBits: !state.over && state.spent < state.budget && ranking.rows.length ? ranking.rows[0].infoGainBits : 0,
+      ranking: ranking.rows,
+      table: table.rows,
+      bayesSteps: trace.steps,
+      influences: influence,
+      solved: state.over
+    };
+  }
+
+  // Consistency checks for a generated or authored case. A case with no
+  // path to its culprit under the engine's own model is not a fair puzzle.
+  // Never throws: malformed input returns errors instead.
+  function validateCase(caseObj) {
+    var empty = { winner: null, culprit: null, solvable: false, topProbability: 0, margin: 0 };
+    if (!caseObj || typeof caseObj !== 'object') {
+      return { ok: false, errors: ['case object missing'], suspectCount: 0, topicCount: 0, fullInformation: empty };
+    }
+    var c = caseObj;
+    var errors = [];
+    var suspects = Array.isArray(c.suspects) ? c.suspects : [];
+    var witnesses = Array.isArray(c.witnesses) ? c.witnesses : [];
+    var clues = Array.isArray(c.clues) ? c.clues : [];
+    var clueIndex = c.clueIndex && typeof c.clueIndex === 'object' ? c.clueIndex : {};
+    if (!suspects.length) errors.push('no suspects defined');
+    var ids = {};
+    suspects.forEach(function (s) {
+      if (!s || typeof s !== 'object') { errors.push('malformed suspect entry'); return; }
+      if (ids[s.id]) errors.push('duplicate suspect id ' + s.id);
+      ids[s.id] = true;
+      if (!hubById(s.hub)) errors.push('unknown hub for ' + s.id);
+      (Array.isArray(s.likes) ? s.likes : []).forEach(function (id) { if (!entityById(id)) errors.push('unknown liked entity ' + id); });
+    });
+    if (!ids[c.culprit]) errors.push('culprit ' + c.culprit + ' is not a suspect');
+    if (!hubById(c.crimeHub)) errors.push('unknown crime hub');
+    if (!(c.budget > 0)) errors.push('budget must be positive');
+    else if (c.budget < MIN_CLUES_TO_ACCUSE) errors.push('budget below the minimum evidence needed for an accusation');
+    var allClues = {};
+    var topicCount = 0;
+    witnesses.forEach(function (w) {
+      (w && Array.isArray(w.topics) ? w.topics : []).forEach(function (t) {
+        topicCount += 1;
+        var cid = t && t.clueId;
+        if (!cid || !clueIndex[cid]) errors.push('missing clue ' + cid);
+        if (allClues[cid]) errors.push('clue ' + cid + ' is offered twice');
+        allClues[cid] = true;
+      });
+    });
+    // A case can offer more topics than the inquiry budget: choosing what to
+    // skip is the game. It is only a defect when there are fewer topics than
+    // the minimum evidence needed to make a considered accusation.
+    if (topicCount < 4) errors.push('fewer than four topics available: ' + topicCount);
+    Object.keys(clueIndex).forEach(function (cid) {
+      if (!allClues[cid]) errors.push('clue ' + cid + ' is unreachable');
+    });
+    var fullInfo = { winner: null, culprit: c.culprit || null, solvable: false, topProbability: 0, margin: 0 };
+    if (suspects.length) {
+      var full = posteriorFor({ suspects: suspects, clueIndex: clueIndex }, clues.map(function (k) { return k && k.id; }));
+      var best = 0;
+      for (var i = 1; i < full.length; i += 1) if (full[i] > full[best]) best = i;
+      var ranked = full.slice().sort(function (a, b) { return b - a; });
+      fullInfo = {
+        winner: suspects[best] && suspects[best].id,
+        culprit: c.culprit,
+        solvable: !!(suspects[best] && suspects[best].id === c.culprit),
+        topProbability: round(ranked[0], 6),
+        margin: round(ranked[0] - (ranked.length > 1 ? ranked[1] : 0), 6)
+      };
+    }
+    return {
+      ok: errors.length === 0,
+      errors: errors,
+      suspectCount: suspects.length,
+      topicCount: topicCount,
+      fullInformation: fullInfo
+    };
   }
 
   function autoStep(state) {
@@ -826,7 +1018,13 @@
   function accuse(state, suspectId, hubId) {
     if (state.over) return { ok: false, reason: 'case-closed' };
     var c = state.caseObj;
+    if (!c || !Array.isArray(c.suspects)) return { ok: false, reason: 'no-suspects' };
+    var found = Array.isArray(state.discovered) ? state.discovered.length : 0;
+    if (found < MIN_CLUES_TO_ACCUSE) {
+      return { ok: false, reason: 'insufficient-evidence', needed: MIN_CLUES_TO_ACCUSE, found: found };
+    }
     var culprit = c.suspects.filter(function (s) { return s.id === c.culprit; })[0];
+    if (!culprit) return { ok: false, reason: 'no-culprit' };
     var personaOk = suspectId === c.culprit;
     var cityOk = hubId === culprit.hub;
     var score = 1000 + (state.budget - state.spent) * 120 + (personaOk ? 800 : 0) + (cityOk ? 400 : 0) - (personaOk ? 0 : 500);
@@ -852,12 +1050,13 @@
     while (!state.over && state.spent < state.budget && guard < 50) {
       guard += 1;
       var top = topSuspect(state);
-      if (top.probability >= 0.9 && state.spent >= MIN_CLUES_TO_ACCUSE) break;
+      if (top && top.probability >= 0.9 && state.spent >= MIN_CLUES_TO_ACCUSE) break;
       var step = autoStep(state);
       if (step.done) break;
     }
     runCrew(state);
     var t = topSuspect(state);
+    if (!t || !t.suspect) return { ok: false, reason: 'no-suspects' };
     return accuse(state, t.suspect.id, t.suspect.hub);
   }
 
@@ -867,7 +1066,7 @@
 
   function buildQlooInsightsRequest(opts) {
     var o = opts || {};
-    var signals = (o.signalIds || []).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    var signals = (Array.isArray(o.signalIds) ? o.signalIds : []).filter(function (x, i, a) { return a.indexOf(x) === i; });
     var params = [
       ['filter.type', o.filterType || DOMAINS.place],
       ['take', String(o.take || 5)]
@@ -880,8 +1079,8 @@
   }
 
   function parseQlooResponse(json) {
-    var list = (json && json.results && json.results.entities) || [];
-    return list.map(function (e) {
+    var list = (json && json.results && Array.isArray(json.results.entities)) ? json.results.entities : [];
+    return list.filter(function (e) { return e && typeof e === 'object'; }).map(function (e) {
       var aff = e.query && typeof e.query.affinity === 'number' ? e.query.affinity : null;
       return { id: e.entity_id || e.id || null, name: e.name || '', affinity: aff, popularity: typeof e.popularity === 'number' ? e.popularity : null };
     });
@@ -891,11 +1090,16 @@
     var o = opts || {};
     if (!o.apiKey) return Promise.resolve({ ok: false, reason: 'no-api-key', items: [] });
     var impl = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
-    if (!impl) return Promise.resolve({ ok: false, reason: 'no-fetch', items: [] });
+    if (typeof impl !== 'function') return Promise.resolve({ ok: false, reason: 'no-fetch', items: [] });
     var req = buildQlooInsightsRequest(o);
-    return impl(req.url, { method: 'GET', headers: req.headers }).then(function (res) {
-      if (!res.ok) return { ok: false, reason: 'http-' + res.status, items: [] };
-      return res.json().then(function (j) { return { ok: true, items: parseQlooResponse(j), request: req }; });
+    return Promise.resolve().then(function () {
+      return impl(req.url, { method: 'GET', headers: req.headers });
+    }).then(function (res) {
+      if (!res || !res.ok) return { ok: false, reason: 'http-' + (res && res.status), items: [] };
+      return res.json().then(
+        function (j) { return { ok: true, items: parseQlooResponse(j), request: req }; },
+        function () { return { ok: false, reason: 'bad-json', items: [] }; }
+      );
     }).catch(function (err) {
       return { ok: false, reason: 'network: ' + (err && err.message ? err.message : 'failed'), items: [] };
     });
@@ -926,14 +1130,16 @@
 
   return {
     TAGS: TAGS, DOMAINS: DOMAINS, DOMAIN_KEYS: DOMAIN_KEYS, HUBS: HUBS, ENTITIES: ENTITIES, CASES: CASES,
-    SAMPLE_API_TRACE: SAMPLE_API_TRACE, QLOO_BASE: QLOO_BASE,
+    SAMPLE_API_TRACE: SAMPLE_API_TRACE, QLOO_BASE: QLOO_BASE, MIN_CLUES_TO_ACCUSE: MIN_CLUES_TO_ACCUSE,
     hashString: hashString, mulberry32: mulberry32, round: round,
     entityById: entityById, hubById: hubById, entitiesByDomain: entitiesByDomain,
     cosine: cosine, jaccard: jaccard, affinity: affinity, profileOf: profileOf, nearestEntities: nearestEntities,
     findEntitiesInText: findEntitiesInText, extractClue: extractClue,
     clueVector: clueVector, posterior: posterior, posteriorFor: posteriorFor, entropy: entropy, expectedInfoGain: expectedInfoGain,
     getCase: getCase, generateCase: generateCase, newGame: newGame, ask: ask, remainingTopics: remainingTopics,
-    recommendNext: recommendNext, runCrew: runCrew, autoStep: autoStep, solveFull: solveFull, topSuspect: topSuspect,
+    recommendNext: recommendNext, questionRanking: questionRanking, runCrew: runCrew, autoStep: autoStep,
+    solveFull: solveFull, topSuspect: topSuspect, posteriorTable: posteriorTable, bayesTrace: bayesTrace,
+    clueInfluence: clueInfluence, explainCase: explainCase, validateCase: validateCase,
     accuse: accuse, rankFor: rankFor, networkModel: networkModel,
     buildQlooInsightsRequest: buildQlooInsightsRequest, fetchQlooAffinities: fetchQlooAffinities,
     parseQlooResponse: parseQlooResponse, loadSampleTrace: loadSampleTrace

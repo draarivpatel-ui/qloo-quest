@@ -176,7 +176,12 @@
 
     ctl.setApiKey = function (key) {
       ctl.apiKey = String(key || '').trim();
-      ctl.state.apiMode = ctl.apiKey ? 'live-armed' : 'local';
+      if (ctl.apiKey) {
+        ctl.state.apiMode = 'live-armed';
+      } else {
+        ctl.state.apiMode = 'local';
+        ctl.state.apiAffinities = null;
+      }
       ctl.render();
     };
 
@@ -197,7 +202,7 @@
     };
 
     ctl.openAccuse = function () {
-      if (ctl.state.over) return false;
+      if (ctl.state.over || ctl.state.discovered.length < (engine.MIN_CLUES_TO_ACCUSE || 4)) return false;
       var dlg = $('accuse-dialog');
       ctl.selectedSuspect = ctl.selectedSuspect || ctl.state.caseObj.suspects[0].id;
       ctl.renderAccuse();
@@ -247,23 +252,28 @@
       var pips = '';
       for (var i = 0; i < st.budget; i += 1) pips += '<span class="pip' + (i < st.spent ? ' spent' : '') + '"></span>';
       setHTML('budget-pips', pips);
-      setText('score-line', st.over && st.verdict ? 'Final score ' + st.verdict.score + ', rank ' + st.verdict.rank : 'Clues found: ' + st.discovered.length + '. Accuse when you are sure.');
+      var need = engine.MIN_CLUES_TO_ACCUSE || 4;
+      setText('score-line', st.over && st.verdict
+        ? 'Final score ' + st.verdict.score + ', rank ' + st.verdict.rank
+        : (st.discovered.length < need
+          ? 'Clues found: ' + st.discovered.length + '. An accusation needs at least ' + need + ' clues.'
+          : 'Clues found: ' + st.discovered.length + '. Accuse when you are sure.'));
       var accuse = $('btn-accuse');
-      if (accuse) accuse.disabled = !!st.over;
+      if (accuse) accuse.disabled = !!st.over || st.discovered.length < need;
       ['btn-auto', 'btn-solve'].forEach(function (id) { var b = $(id); if (b) b.disabled = !!st.over; });
     };
 
     ctl.renderWitnesses = function () {
       var st = ctl.state, c = st.caseObj;
-      var rec = ctl.lastCrew && ctl.lastCrew.recommendation ? ctl.lastCrew.recommendation : engine.recommendNext(st);
+      var rec = engine.recommendNext(st);
       var html = c.witnesses.map(function (w) {
         var body = w.topics.map(function (t) {
           var asked = st.asked.indexOf(w.id + ':' + t.id) !== -1;
           var clue = c.clueIndex[t.clueId];
-          var suggested = rec && rec.witness.id === w.id && rec.topic.id === t.id && !asked;
           var disabled = asked || st.over || st.spent >= st.budget;
+          var suggested = rec && !disabled && rec.witness.id === w.id && rec.topic.id === t.id;
           return '<button type="button" class="topic' + (suggested ? ' suggested' : '') + '" data-act="ask" data-w="' + esc(w.id) + '" data-t="' + esc(t.id) + '"' + (disabled ? ' disabled' : '') + '>' + esc(t.question) + (suggested ? ' (crew pick)' : '') + '</button>' +
-            (asked ? '<p class="answer">' + esc(clue.text) + '</p>' : '');
+            (asked && clue ? '<p class="answer">' + esc(clue.text) + '</p>' : '');
         }).join('');
         return '<article class="wcard"><div class="wname">' + esc(w.name) + '</div><div class="wrole">' + esc(w.role) + '</div>' + body + '</article>';
       }).join('');
@@ -300,10 +310,14 @@
 
     ctl.renderTrace = function () {
       var st = ctl.state;
-      var rec = ctl.lastCrew && ctl.lastCrew.recommendation;
-      setHTML('recommendation', rec && !st.over
-        ? 'Crew recommends asking ' + esc(rec.witness.name) + ': "' + esc(rec.topic.question) + '" (expected information gain ' + rec.gain.toFixed(3) + ' bits).'
-        : (st.over ? 'Case closed.' : 'Run the crew or ask a question to get a recommendation.'));
+      var rec = ctl.lastCrew ? engine.recommendNext(st) : null;
+      setHTML('recommendation', st.over
+        ? 'Case closed.'
+        : (st.spent >= st.budget
+          ? 'Inquiry budget spent. Name your suspect.'
+          : (rec
+            ? 'Crew recommends asking ' + esc(rec.witness.name) + ': "' + esc(rec.topic.question) + '" (expected information gain ' + rec.gain.toFixed(3) + ' bits).'
+            : 'Run the crew or ask a question to get a recommendation.')));
       var items = st.trace.slice(-14).reverse();
       if (!items.length) { setHTML('trace-log', '<li class="empty">The crew is idle. Ask a witness or press Auto-Step.</li>'); return; }
       setHTML('trace-log', items.map(function (t) {
@@ -319,7 +333,8 @@
       if (canvas && typeof canvas.getContext === 'function') {
         var ctx = canvas.getContext('2d');
         if (ctx) drawNetwork(ctx, model, canvas.width, canvas.height);
-        if (canvas.setAttribute) canvas.setAttribute('aria-label', 'Taste network with ' + model.entities.length + ' entities and ' + model.links.filter(function (l) { return l.kind === 'bridge'; }).length + ' cross-domain bridges. Leading suspect ' + engine.topSuspect(ctl.state).suspect.name + '.');
+        var ts = engine.topSuspect(ctl.state);
+        if (canvas.setAttribute) canvas.setAttribute('aria-label', 'Taste network with ' + model.entities.length + ' entities and ' + model.links.filter(function (l) { return l.kind === 'bridge'; }).length + ' cross-domain bridges. Leading suspect ' + (ts && ts.suspect ? ts.suspect.name : 'none yet') + '.');
       }
     };
 
@@ -356,6 +371,34 @@
         ' Score ' + v.score + ', rank ' + esc(v.rank) + '. Taste signature: ' + esc(v.signature.join(', ')) + '.';
     };
 
+    ctl.renderDeduction = function () {
+      var st = ctl.state;
+      var ex = engine.explainCase(st);
+      ctl.explanation = ex;
+      var lead = ex.lead ? esc(ex.lead.name) + ' ' + pct(ex.lead.probability) : 'no lead yet';
+      setHTML('deduction-summary',
+        '<div class="dcell"><b>' + esc(ex.confidence) + '</b><span>confidence</span></div>' +
+        '<div class="dcell"><b>' + esc(lead) + '</b><span>leading suspect</span></div>' +
+        '<div class="dcell"><b>' + ex.entropyBits.toFixed(3) + '</b><span>entropy bits</span></div>' +
+        '<div class="dcell"><b>' + ex.cluesFound + '</b><span>clues found</span></div>' +
+        '<div class="dcell"><b>' + (ex.mostInfluentialClue ? esc(ex.mostInfluentialClue) : '-') + '</b><span>strongest clue</span></div>');
+      setText('ranking-count', String(ex.ranking.length));
+      setHTML('ranking-list', ex.ranking.length
+        ? ex.ranking.map(function (r, i) {
+          return '<li' + (i === 0 ? ' class="top"' : '') + '><strong>' + esc(r.witnessName) + ':</strong> ' + esc(r.question) +
+            ' <span class="gain">' + r.infoGainBits.toFixed(4) + ' bits</span></li>';
+        }).join('')
+        : '<li class="empty">No questions remain.</li>');
+      setText('bayes-count', String(ex.bayesSteps.length - 1));
+      setHTML('bayes-list', ex.bayesSteps.slice(1).length
+        ? ex.bayesSteps.slice(1).map(function (s, i) {
+          return '<li><strong>' + (i + 1) + '. ' + esc(s.clue) + '</strong><div class="chain">prior ' +
+            esc(s.prior.join(' / ')) + ' -> posterior ' + esc(s.posterior.join(' / ')) +
+            ' (sum ' + s.normalization + ', entropy ' + s.entropyBefore + ' to ' + s.entropyAfter + ')</div></li>';
+        }).join('')
+        : '<li class="empty">No clue updates yet. The prior is uniform.</li>');
+    };
+
     ctl.renderCaseOptions = function () {
       var sel = $('case-select');
       if (!sel) return;
@@ -373,6 +416,7 @@
       ctl.renderClues();
       ctl.renderMatrix();
       ctl.renderTrace();
+      ctl.renderDeduction();
       ctl.renderNetwork();
       ctl.renderApi();
       ctl.renderVerdict();
@@ -394,6 +438,7 @@
       on('accuse-confirm', 'click', function () { ctl.confirmAccuse(); });
       on('accuse-city', 'change', function () { ctl._cityTouched = true; });
       on('api-key', 'input', function (e) { ctl.setApiKey(e.target.value); });
+      on('api-key', 'change', function () { if (ctl.apiKey) ctl.fetchLive(); });
       ['witness-deck', 'accuse-suspects'].forEach(function (id) {
         on(id, 'click', function (e) {
           var t = e.target && e.target.closest ? e.target.closest('[data-act]') : null;

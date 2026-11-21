@@ -17,6 +17,17 @@ function mount(opts) {
   return { doc, ctl, el: (id) => doc.els[id] };
 }
 
+// Ask n real questions through the controller so tests reach the
+// minimum-evidence bar for accusations.
+function feed(ctl, n) {
+  for (const w of ctl.state.caseObj.witnesses) {
+    for (const t of w.topics) {
+      if (n <= 0) return;
+      if (ctl.askTopic(w.id, t.id).ok) n -= 1;
+    }
+  }
+}
+
 function walk(dir, out) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach((d) => {
     if (d.name === '.git' || d.name === 'node_modules') return;
@@ -246,6 +257,7 @@ test('DOM 31: Generate case loads a seeded case and adds it to the selector', ()
 
 test('DOM 32: the accusation dialog opens, takes a pick and confirms a verdict', () => {
   const { ctl, el } = mount();
+  feed(ctl, 4);
   el('btn-accuse').dispatch('click');
   assert.equal(el('accuse-dialog').open, true);
   assert.match(el('accuse-suspects').innerHTML, /Jonas Aigner/);
@@ -259,7 +271,8 @@ test('DOM 32: the accusation dialog opens, takes a pick and confirms a verdict',
 });
 
 test('DOM 33: a wrong persona shows the lost banner style', () => {
-  const { el } = mount();
+  const { ctl, el } = mount();
+  feed(ctl, 4);
   el('btn-accuse').dispatch('click');
   el('accuse-suspects').dispatch('click', { target: fakeTarget({ act: 'pick', w: 's1' }) });
   el('accuse-confirm').dispatch('click');
@@ -269,6 +282,7 @@ test('DOM 33: a wrong persona shows the lost banner style', () => {
 
 test('DOM 34: Keep investigating closes the dialog without ending the case', () => {
   const { ctl, el } = mount();
+  feed(ctl, 4);
   el('btn-accuse').dispatch('click');
   el('accuse-cancel').dispatch('click');
   assert.equal(el('accuse-dialog').open, false);
@@ -363,4 +377,17 @@ test('DOM 45: opening the accusation dialog after the case closed is refused', (
   const { ctl } = mount();
   ctl.solveFull();
   assert.equal(ctl.openAccuse(), false);
+});
+
+test('DOM 46: the accusation stays locked until four clues and the banner reflects a spent budget', () => {
+  const { ctl, el } = mount();
+  assert.equal(el('btn-accuse').disabled, true);
+  assert.match(el('score-line').textContent, /needs at least 4 clues/);
+  assert.equal(ctl.openAccuse(), false);
+  assert.equal(el('accuse-dialog').open, false);
+  feed(ctl, 4);
+  assert.equal(el('btn-accuse').disabled, false);
+  assert.match(el('score-line').textContent, /Accuse when you are sure/);
+  feed(ctl, 2);
+  assert.match(el('recommendation').innerHTML, /budget spent/i);
 });
