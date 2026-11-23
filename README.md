@@ -33,6 +33,16 @@ The posterior multiplies a likelihood per clue: `0.03 + 0.97 * affinity^3` for a
 
 `app.js` is only a renderer and event binder: `createController(engine, document)` takes any document-like object, which is how the test suite drives it without a browser.
 
+## Bayesian Entropy and Policy Lab
+
+`bayesian-lab.js` is a second dependency-free UMD module (Node `require` or `window.QlooQuestBayesLab`) layered on top of `engine.js`. It adds an analysis lab under the game board:
+
+- **Policy comparator.** Four interrogation policies (max information gain, sequential order, alibi first, seeded random) are replayed through the real engine on all six curated cases plus the current generated case. Each cell reports the first inquiry where the true culprit reaches 90 percent posterior and the accusation outcome.
+- **Trajectories.** Exact Shannon entropy (bits) and culprit posterior probability for steps 0 to 6 under every policy, drawn as keyboard-focusable SVG markers, plus the cross-domain affinity breakdown of the top suspect.
+- **Audited deduction brief.** One canonical payload is stamped once with a pure-JavaScript FIPS 180-4 SHA-256 digest; the on-page fingerprint, the JSON export, the CSV provenance header and the Markdown footer all reuse the same stamped object. The verify button re-hashes the payload and demonstrates tamper detection on a mutated copy. CSV cells are formula-escaped (`'`-prefix and quoting), including leads hidden behind whitespace or control characters.
+- **Bookmark codec.** `#qq=` URL hashes encode the lab case, policy, step and view. The decoder normalizes through `Object.prototype.hasOwnProperty`, rejects prototype-polluting keys, range-checks every field against the live catalogs, and fails closed with a reason code on anything malformed.
+- **In-page self-tests.** A 20-check deterministic suite covers SHA-256 known answers, posterior normalization, entropy bounds, affinity symmetry, alibi gating, evidence-gated accusation, CSV escaping, tamper detection and codec round-trips.
+
 ## Qloo usage, stated plainly
 
 - The default game runs entirely on the local taste graph. No network request is made unless you paste a key.
@@ -48,7 +58,7 @@ The posterior multiplies a likelihood per clue: `0.03 + 0.97 * affinity^3` for a
 npm test
 ```
 
-This runs `node --test` with no installs. `tests/engine.test.js` covers the graph, extraction, Bayesian model, crew, scoring, generator and connector. `tests/dom-smoke.test.js` checks the markup and drives the controller on a small fake DOM, and also scans every file for dashes, emoji, uppercase kickers and private details.
+This runs `node --test` with no installs: 384 tests in five files. `tests/engine.test.js` (60) covers the graph, extraction, Bayesian model, crew, scoring, generator and connector. `tests/engine-advanced.test.js` (66) stress-tests edge cases of the same engine. `tests/dom-smoke.test.js` (46) checks the markup and drives the controller on a small fake DOM, and also scans every file for dashes, emoji, uppercase kickers and private details. `tests/bayesian-lab.test.js` (162) covers the lab module: hashing, policies, the experiment runner, the comparator matrix, domain breakdowns, the audited brief, the codec and hostile inputs. `tests/lab-dom.test.js` (50) drives the lab UI on the fake DOM, including bookmark restoration.
 
 ## Verification & authorship
 

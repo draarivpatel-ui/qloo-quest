@@ -122,6 +122,87 @@
 </div>
 </main>
 
+<section class="lab-shell" id="section-qq-lab" aria-labelledby="h-lab" hidden>
+  <div class="panel lab-panel">
+    <h2 id="h-lab">Bayesian Entropy and Policy Lab</h2>
+    <p class="hint-line">Four interrogation policies replayed through the real engine on every case. Entropy is measured in bits; a lock means the true culprit reached 90 percent posterior.</p>
+    <div class="lab-controls">
+      <label class="field" for="select-lab-case"><span>Lab case</span>
+        <select id="select-lab-case"></select>
+      </label>
+      <label class="field" for="select-lab-policy"><span>Focused policy</span>
+        <select id="select-lab-policy"></select>
+      </label>
+      <button id="btn-lab-load" type="button" class="btn primary">Load Case into Detective Desk</button>
+    </div>
+    <div class="lab-tabs" role="group" aria-label="Lab views">
+      <button id="tab-lab-matrix" type="button" class="lab-tab active" data-view="matrix" aria-pressed="true">Policy Matrix</button>
+      <button id="tab-lab-charts" type="button" class="lab-tab" data-view="charts" aria-pressed="false">Entropy and Posterior</button>
+      <button id="tab-lab-audit" type="button" class="lab-tab" data-view="audit" aria-pressed="false">Audit and Self-Tests</button>
+    </div>
+
+    <div id="lab-view-matrix" class="lab-view">
+      <h3 class="lab-sub">Interrogation policy comparator</h3>
+      <div class="table-wrap">
+        <table class="lab-table" id="table-lab-compare">
+          <thead>
+            <tr><th scope="col">Case</th><th scope="col">Max Information Gain</th><th scope="col">Sequential Order</th><th scope="col">Alibi First</th><th scope="col">Seeded Random</th></tr>
+          </thead>
+          <tbody id="tbody-lab-compare"></tbody>
+        </table>
+      </div>
+      <p class="lab-status" id="lab-compare-status" aria-live="polite"></p>
+    </div>
+
+    <div id="lab-view-charts" class="lab-view" hidden>
+      <div class="lab-charts-grid">
+        <div class="lab-card">
+          <h3 class="lab-sub">Shannon entropy collapse</h3>
+          <svg id="svg-lab-entropy" viewBox="0 0 520 280" role="img" aria-label="Shannon entropy in bits over inquiry steps 0 to 6 for the four interrogation policies"></svg>
+          <p class="lab-caption" id="caption-lab-entropy"></p>
+        </div>
+        <div class="lab-card">
+          <h3 class="lab-sub">Culprit posterior probability</h3>
+          <svg id="svg-lab-posterior" viewBox="0 0 520 280" role="img" aria-label="Culprit posterior probability over inquiry steps 0 to 6 for the four interrogation policies"></svg>
+          <p class="lab-caption" id="caption-lab-posterior"></p>
+        </div>
+      </div>
+      <p class="lab-status" id="lab-trajectory-status" aria-live="polite"></p>
+      <h3 class="lab-sub">Cross-domain affinity breakdown for the top suspect</h3>
+      <div class="table-wrap">
+        <table class="lab-table" id="table-lab-domains">
+          <thead>
+            <tr><th scope="col">Domain</th><th scope="col">Clue entities</th><th scope="col">Mean affinity</th><th scope="col">Share</th></tr>
+          </thead>
+          <tbody id="tbody-lab-domains"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="lab-view-audit" class="lab-view" hidden>
+      <h3 class="lab-sub">Audited deduction brief</h3>
+      <div class="lab-audit-bar">
+        <code class="lab-digest" id="lab-digest">-</code>
+        <div class="lab-audit-buttons">
+          <button type="button" class="btn ghost" id="btn-lab-json">JSON</button>
+          <button type="button" class="btn ghost" id="btn-lab-csv">CSV</button>
+          <button type="button" class="btn ghost" id="btn-lab-md">Markdown</button>
+          <button type="button" class="btn ghost" id="btn-lab-share">Copy #qq= Share Link</button>
+          <button type="button" class="btn ghost" id="btn-lab-verify">Verify and Tamper Demo</button>
+        </div>
+      </div>
+      <p class="lab-status" id="lab-verify-status" aria-live="polite">Digest parity pending.</p>
+      <pre class="lab-preview" id="lab-export-preview" tabindex="0" aria-label="Audited brief export preview"></pre>
+      <h3 class="lab-sub">Deterministic self-tests</h3>
+      <div class="lab-selftest-bar">
+        <button type="button" id="btn-lab-selftest" class="btn primary">Run Self-Tests</button>
+        <span class="lab-selftest-summary" id="lab-selftest-summary">not run</span>
+      </div>
+      <ol class="lab-selftest-list" id="list-lab-selftests"></ol>
+    </div>
+  </div>
+</section>
+
 <dialog id="accuse-dialog" aria-labelledby="h-acc">
   <form method="dialog" class="dlg" id="accuse-form">
     <h2 id="h-acc">Name the target</h2>
@@ -145,6 +226,7 @@
 </footer>
 
 <script src="engine.js"></script>
+<script src="bayesian-lab.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

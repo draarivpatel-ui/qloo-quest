@@ -143,6 +143,7 @@
       ctl.lastCrew = null;
       ctl.selectedSuspect = null;
       ctl._cityTouched = false;
+      if (ctl.lab) ctl.lab.genCase = ctl.state.caseObj;
       ctl.render();
       return ctl.state.caseObj.id;
     };
@@ -240,6 +241,476 @@
         case 'pick': return ctl.pickSuspect(arg1);
         default: return null;
       }
+    };
+
+    /* ---------- Bayesian Entropy and Policy Lab ---------- */
+
+    var labApi = options.lab || null;
+    var locationRef = options.location || (typeof window !== 'undefined' ? window.location : null);
+
+    var POLICY_COLOR = {
+      'max-info-gain': '#3de0c5',
+      'sequential-order': '#ffb454',
+      'alibi-first': '#9a9bff',
+      'random-seeded': '#ff6b9a'
+    };
+
+    ctl.lab = {
+      caseId: null,
+      policyId: 'max-info-gain',
+      step: 0,
+      view: 'matrix',
+      genCase: null,
+      matrix: null,
+      matrixKey: null,
+      compare: null,
+      compareKey: null,
+      trajectory: null,
+      domains: null,
+      brief: null,
+      selfTest: null
+    };
+
+    function labMatrix() {
+      var key = ctl.lab.genCase ? ctl.lab.genCase.id : '';
+      if (ctl.lab.matrixKey !== key) {
+        try {
+          ctl.lab.matrix = labApi.compareCaseMatrix({ extraCases: ctl.lab.genCase ? [ctl.lab.genCase] : [] });
+        } catch (e) { ctl.lab.matrix = null; }
+        ctl.lab.matrixKey = key;
+      }
+      return ctl.lab.matrix;
+    }
+
+    function labCompare() {
+      if (ctl.lab.compareKey !== ctl.lab.caseId) {
+        try {
+          ctl.lab.trajectory = labApi.trajectorySeries(ctl.lab.caseId, {});
+        } catch (e) { ctl.lab.trajectory = null; }
+        ctl.lab.compare = ctl.lab.trajectory && ctl.lab.trajectory.compare ? ctl.lab.trajectory.compare : null;
+        ctl.lab.compareKey = ctl.lab.caseId;
+      }
+      return ctl.lab.compare;
+    }
+
+    // Discovered clue ids and the top suspect at the focused step under the
+    // focused policy, straight from the cached experiment run.
+    function labStepContext() {
+      var cmp = labCompare();
+      if (!cmp || !Array.isArray(cmp.rows)) return null;
+      var row = null;
+      cmp.rows.forEach(function (r) { if (r.policyId === ctl.lab.policyId) row = r; });
+      if (!row || !row.run || !row.run.steps.length) return null;
+      var idx = Math.max(0, Math.min(ctl.lab.step, row.run.steps.length - 1));
+      var st = row.run.steps[idx];
+      var clueIds = [];
+      for (var k = 1; k <= idx; k += 1) {
+        var a = row.run.steps[k].action;
+        if (a && a.clueId) clueIds.push(a.clueId);
+      }
+      return { row: row, stepIndex: idx, point: st, clueIds: clueIds };
+    }
+
+    ctl.renderLabControls = function () {
+      var sel = $('select-lab-case');
+      if (sel) {
+        var opts = engine.CASES.map(function (c) { return '<option value="' + c.id + '">' + esc(c.title) + '</option>'; });
+        if (ctl.lab.genCase && engine.CASES.every(function (c) { return c.id !== ctl.lab.genCase.id; })) {
+          opts.push('<option value="' + ctl.lab.genCase.id + '">' + esc(ctl.lab.genCase.title) + '</option>');
+        }
+        sel.innerHTML = opts.join('');
+        sel.value = ctl.lab.caseId;
+      }
+      var pol = $('select-lab-policy');
+      if (pol) {
+        pol.innerHTML = labApi.POLICIES.map(function (p) { return '<option value="' + p.id + '">' + esc(p.label) + '</option>'; }).join('');
+        pol.value = ctl.lab.policyId;
+      }
+      ['matrix', 'charts', 'audit'].forEach(function (v) {
+        var b = $('tab-lab-' + v);
+        if (b) {
+          var on = ctl.lab.view === v;
+          b.className = 'lab-tab' + (on ? ' active' : '');
+          if (b.setAttribute) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        var view = $('lab-view-' + v);
+        if (view) view.hidden = ctl.lab.view !== v;
+      });
+    };
+
+    ctl.renderLabMatrix = function () {
+      var tbody = $('tbody-lab-compare');
+      if (!tbody) return;
+      var matrix = labMatrix();
+      if (!matrix || !matrix.cases.length) {
+        tbody.innerHTML = '<tr><td colspan="5">Comparator unavailable.</td></tr>';
+        setText('lab-compare-status', 'The lab could not compute the policy matrix.');
+        return;
+      }
+      tbody.innerHTML = matrix.cases.map(function (mc) {
+        var cells = labApi.POLICY_IDS.map(function (pid) {
+          var r = null;
+          mc.rows.forEach(function (x) { if (x.policyId === pid) r = x; });
+          var lock = !r || r.lockStep === null
+            ? '<span class="lab-cell-nolock">no lock</span>'
+            : '<span class="lab-cell-lock">lock ' + r.lockStep + '</span>';
+          var acc = !r || r.personaOk === null
+            ? '<span class="lab-cell-acc">n/a</span>'
+            : '<span class="lab-cell-acc ' + (r.personaOk ? 'right' : 'wrong') + '">' + (r.personaOk ? 'right' : 'wrong') + '</span>';
+          return '<td>' + lock + acc + '</td>';
+        }).join('');
+        return '<tr class="lab-case-row' + (mc.caseId === ctl.lab.caseId ? ' lab-case-active' : '') + '" data-case="' + esc(mc.caseId) + '" tabindex="0"><td><strong>' + esc(mc.title) + '</strong></td>' + cells + '</tr>';
+      }).join('');
+      setText('lab-compare-status',
+        'A cell reads "lock k" when the true culprit first reaches 90 percent posterior at inquiry k, plus the accusation outcome. Click a row to chart that case.');
+    };
+
+    function chartParts(opts) {
+      var W = 520, H = 280, padL = 46, padR = 14, padT = 14, padB = 34;
+      var plotW = W - padL - padR, plotH = H - padT - padB;
+      var xMax = opts.xMax || 6;
+      var xAt = function (step) { return padL + (step / xMax) * plotW; };
+      var yAt = function (v) { return padT + plotH - (v / opts.yMax) * plotH; };
+      var parts = [];
+      parts.push('<rect x="' + padL + '" y="' + padT + '" width="' + plotW + '" height="' + plotH + '" fill="#0c1424" stroke="#26334f"/>');
+      opts.yTicks.forEach(function (t, gi) {
+        var gy = yAt(t.v).toFixed(1);
+        parts.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (padL + plotW) + '" y2="' + gy + '" stroke="#26334f" stroke-dasharray="3,3"/>');
+        parts.push('<text x="' + (padL - 6) + '" y="' + (yAt(t.v) + 3).toFixed(1) + '" text-anchor="end" font-family="ui-monospace, monospace" font-size="9" fill="#95a3bd">' + esc(t.label) + '</text>');
+      });
+      for (var s = 0; s <= xMax; s += 1) {
+        var gx = xAt(s).toFixed(1);
+        parts.push('<line x1="' + gx + '" y1="' + padT + '" x2="' + gx + '" y2="' + (padT + plotH) + '" stroke="#1a2440"/>');
+        parts.push('<text x="' + gx + '" y="' + (padT + plotH + 13) + '" text-anchor="middle" font-family="ui-monospace, monospace" font-size="9" fill="#95a3bd">' + s + '</text>');
+      }
+      parts.push('<text x="' + (padL + plotW / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-family="ui-monospace, monospace" font-size="9" fill="#95a3bd">' + esc(opts.xLabel) + '</text>');
+      if (opts.threshold !== null && opts.threshold !== undefined) {
+        var ty = yAt(opts.threshold).toFixed(1);
+        parts.push('<line x1="' + padL + '" y1="' + ty + '" x2="' + (padL + plotW) + '" y2="' + ty + '" stroke="#ff5d6c" stroke-dasharray="6,4" stroke-width="1.4"/>');
+        parts.push('<text x="' + (padL + plotW - 4) + '" y="' + (yAt(opts.threshold) - 5).toFixed(1) + '" text-anchor="end" font-family="ui-monospace, monospace" font-size="8.5" fill="#ff5d6c">90% lock</text>');
+      }
+      opts.series.forEach(function (ser) {
+        var pts = ser.points.map(function (p) { return xAt(p.step).toFixed(1) + ',' + yAt(p.y).toFixed(1); });
+        if (pts.length > 1) {
+          parts.push('<polyline fill="none" stroke="' + ser.color + '" stroke-width="1.8" points="' + pts.join(' ') + '"/>');
+        }
+        ser.points.forEach(function (p) {
+          var sel = ser.id === ctl.lab.policyId && p.step === ctl.lab.step;
+          var label = ser.label + ', step ' + p.step + ': ' + p.valueLabel;
+          parts.push('<circle class="plot-marker' + (sel ? ' sel' : '') + '" tabindex="0" role="button" data-act="lab-step" data-policy="' + ser.id +
+            '" data-step="' + p.step + '" aria-label="' + esc(label) + '" cx="' + xAt(p.step).toFixed(1) + '" cy="' + yAt(p.y).toFixed(1) +
+            '" r="' + (sel ? '5' : '3.4') + '" fill="' + ser.color + '"><title>' + esc(label) + '</title></circle>');
+        });
+      });
+      return parts.join('');
+    }
+
+    ctl.renderLabCharts = function () {
+      var traj = ctl.lab.trajectory;
+      var eSvg = $('svg-lab-entropy'), pSvg = $('svg-lab-posterior');
+      if (!eSvg || !pSvg) return;
+      if (!traj || !traj.ok) {
+        eSvg.innerHTML = '<text x="260" y="140" text-anchor="middle" fill="#ff5d6c" font-family="ui-monospace, monospace" font-size="12">Trajectory unavailable.</text>';
+        pSvg.innerHTML = '<text x="260" y="140" text-anchor="middle" fill="#ff5d6c" font-family="ui-monospace, monospace" font-size="12">Trajectory unavailable.</text>';
+        setText('lab-trajectory-status', 'No trajectory computed for this case.');
+        setHTML('tbody-lab-domains', '<tr><td colspan="4">No clue entities yet.</td></tr>');
+        return;
+      }
+      var eSeries = labApi.POLICIES.map(function (p) {
+        var pts = (traj.series[p.id] || []).map(function (pt) {
+          return { step: pt.step, y: pt.entropyBits, valueLabel: pt.entropyBits.toFixed(3) + ' bits' };
+        });
+        return { id: p.id, label: p.label, color: POLICY_COLOR[p.id], points: pts };
+      });
+      eSvg.innerHTML = chartParts({
+        yMax: Math.log2(4), xMax: 6,
+        yTicks: [{ v: 0, label: '0' }, { v: 0.5, label: '0.5' }, { v: 1, label: '1' }, { v: 1.5, label: '1.5' }, { v: 2, label: '2' }],
+        xLabel: 'inquiry step', series: eSeries, threshold: null
+      });
+      setText('caption-lab-entropy', 'Shannon entropy H(step) in bits for all four policies on ' + traj.caseTitle + '.');
+      var pSeries = labApi.POLICIES.map(function (p) {
+        var pts = (traj.series[p.id] || []).map(function (pt) {
+          return { step: pt.step, y: pt.culpritProbability, valueLabel: (pt.culpritProbability * 100).toFixed(1) + '% culprit P' };
+        });
+        return { id: p.id, label: p.label, color: POLICY_COLOR[p.id], points: pts };
+      });
+      pSvg.innerHTML = chartParts({
+        yMax: 1, xMax: 6,
+        yTicks: [{ v: 0, label: '0' }, { v: 0.25, label: '.25' }, { v: 0.5, label: '.5' }, { v: 0.75, label: '.75' }, { v: 1, label: '1' }],
+        xLabel: 'inquiry step', series: pSeries, threshold: 0.9
+      });
+      setText('caption-lab-posterior', 'Exact posterior probability of the true culprit after each inquiry. Markers are keyboard focusable; Enter selects a step and policy.');
+
+      var ctx = labStepContext();
+      if (!ctx) {
+        setText('lab-trajectory-status', 'No focused step data.');
+        setHTML('tbody-lab-domains', '<tr><td colspan="4">No clue entities yet.</td></tr>');
+        return;
+      }
+      var caseObj = labApi.resolveCase(ctl.lab.caseId);
+      var pol = labApi.getPolicyById(ctl.lab.policyId);
+      var topName = ctx.point.topSuspectId || 'none';
+      if (caseObj) {
+        caseObj.suspects.forEach(function (s) { if (s.id === ctx.point.topSuspectId) topName = s.name; });
+      }
+      var actionText = ctx.stepIndex === 0
+        ? 'uniform prior, nothing asked yet'
+        : 'asked ' + esc(ctx.point.action ? ctx.point.action.witnessName + ': ' + ctx.point.action.question : 'a question');
+      setHTML('lab-trajectory-status',
+        'Step ' + ctx.stepIndex + ' of ' + (ctl.lab.compare ? ctl.lab.compare.budget : 6) + ' under ' + esc(pol ? pol.label : ctl.lab.policyId) +
+        ': ' + actionText + '. Entropy ' + ctx.point.entropyBits.toFixed(3) + ' bits, culprit P ' +
+        (ctx.point.culpritProbability * 100).toFixed(1) + '%, top suspect ' + esc(topName) + ' at ' + (ctx.point.topProbability * 100).toFixed(1) + '%.');
+
+      ctl.lab.caseObj = caseObj;
+      ctl.lab.domains = caseObj ? labApi.domainBreakdown(caseObj, ctx.clueIds, ctx.point.topSuspectId) : null;
+      var tbody = $('tbody-lab-domains');
+      if (tbody) {
+        if (!ctl.lab.domains || !ctl.lab.domains.some(function (d) { return d.entityCount > 0; })) {
+          tbody.innerHTML = '<tr><td colspan="4">No clue entities at this step. Advance the step marker to see the affinity split.</td></tr>';
+        } else {
+          tbody.innerHTML = ctl.lab.domains.map(function (d) {
+            return '<tr><td>' + esc(d.domain) + '</td><td class="num">' + d.entityCount + '</td><td class="num">' +
+              d.meanAffinity.toFixed(4) + '</td><td class="num">' + (d.contribution * 100).toFixed(1) + '%</td></tr>';
+          }).join('');
+        }
+      }
+    };
+
+    ctl.buildLabBrief = function () {
+      try {
+        ctl.lab.brief = labApi.buildAuditBrief({
+          caseRef: ctl.lab.caseId,
+          activePolicy: ctl.lab.policyId,
+          focusedStep: ctl.lab.step,
+          labView: ctl.lab.view,
+          compare: labCompare(),
+          matrix: labMatrix(),
+          trajectory: ctl.lab.trajectory,
+          domainBreakdown: ctl.lab.domains
+        });
+      } catch (e) { ctl.lab.brief = null; }
+    };
+
+    ctl.renderLabAudit = function () {
+      var d = $('lab-digest');
+      if (d) d.textContent = ctl.lab.brief ? 'sha256 ' + ctl.lab.brief.auditDigest : '-';
+    };
+
+    ctl.renderLab = function () {
+      var section = $('section-qq-lab');
+      if (!labApi) {
+        if (section) section.hidden = true;
+        return;
+      }
+      if (section) section.hidden = false;
+      if (!ctl.lab.caseId && ctl.state && ctl.state.caseObj) ctl.lab.caseId = ctl.state.caseObj.id;
+      if (!ctl.lab.caseId) return;
+      labMatrix();
+      labCompare();
+      ctl.renderLabControls();
+      ctl.renderLabMatrix();
+      ctl.renderLabCharts();
+      ctl.buildLabBrief();
+      ctl.renderLabAudit();
+    };
+
+    /* ---------- lab actions ---------- */
+
+    ctl.labSetCase = function (id) {
+      if (!labApi || typeof id !== 'string' || !id) return false;
+      var c = labApi.resolveCase(id);
+      if (!c) return false;
+      ctl.lab.caseId = c.id;
+      if (c.generated) ctl.lab.genCase = c;
+      ctl.render();
+      return true;
+    };
+
+    ctl.labSetPolicy = function (pid) {
+      if (!labApi || !labApi.getPolicyById(pid)) return false;
+      ctl.lab.policyId = pid;
+      ctl.render();
+      return true;
+    };
+
+    ctl.labSetStep = function (i) {
+      if (!labApi) return false;
+      var n = Math.floor(Number(i));
+      if (!Number.isFinite(n)) n = 0;
+      ctl.lab.step = Math.max(0, Math.min(6, n));
+      ctl.render();
+      return true;
+    };
+
+    ctl.labApplyMarker = function (pid, step) {
+      if (!labApi || !labApi.getPolicyById(pid)) return false;
+      ctl.lab.policyId = pid;
+      return ctl.labSetStep(step);
+    };
+
+    ctl.labSetView = function (v) {
+      if (!labApi || ['matrix', 'charts', 'audit'].indexOf(v) < 0) return false;
+      ctl.lab.view = v;
+      ctl.render();
+      return true;
+    };
+
+    ctl.labLoadToDesk = function () {
+      if (!labApi || !ctl.lab.caseId) return false;
+      var c = labApi.resolveCase(ctl.lab.caseId);
+      if (!c) return false;
+      if (c.generated) {
+        ctl.loadGenerated(labApi.seedFromGenId(c.id) || 1);
+      } else {
+        ctl.loadCase(c.id);
+      }
+      return true;
+    };
+
+    function labSnapshotState() {
+      return {
+        v: 1,
+        c: ctl.lab.caseId,
+        s: ctl.lab.caseId && labApi.isGenCaseId(ctl.lab.caseId) ? labApi.seedFromGenId(ctl.lab.caseId) : undefined,
+        p: ctl.lab.policyId,
+        i: ctl.lab.step,
+        w: ctl.lab.view
+      };
+    }
+
+    ctl.labShare = function () {
+      if (!labApi) return null;
+      var status = $('lab-verify-status');
+      var preview = $('lab-export-preview');
+      var hash = labApi.encodeBookmarkHash(labSnapshotState());
+      if (!hash) {
+        if (status) status.textContent = 'Share link unavailable in this state.';
+        return null;
+      }
+      var base = locationRef && locationRef.href ? String(locationRef.href).split('#')[0] : '';
+      var url = base + hash;
+      if (locationRef) {
+        try { locationRef.hash = hash; } catch (err) { /* noop */ }
+      }
+      if (preview) preview.textContent = url;
+      if (status) status.textContent = 'Bookmark hash encodes the lab case, interrogation policy, inquiry step and lab view.';
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url);
+        }
+      } catch (err) { /* noop */ }
+      return { hash: hash, url: url };
+    };
+
+    function downloadText(filename, text, mime) {
+      try {
+        if (typeof URL === 'undefined' || !URL.createObjectURL || !doc || typeof doc.createElement !== 'function') return false;
+        var blob = new Blob([text], { type: mime || 'text/plain' });
+        var url = URL.createObjectURL(blob);
+        var a = doc.createElement('a');
+        a.href = url;
+        a.download = filename;
+        if (doc.body && doc.body.appendChild) doc.body.appendChild(a);
+        if (a.click) a.click();
+        if (a.remove) a.remove();
+        else if (doc.body && doc.body.removeChild) doc.body.removeChild(a);
+        setTimeout(function () {
+          try { URL.revokeObjectURL(url); } catch (e) { /* noop */ }
+        }, 0);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    ctl.labExport = function (fmt) {
+      if (!labApi || !ctl.lab.brief) return null;
+      var text, name, mime;
+      if (fmt === 'json') {
+        text = labApi.exportJsonBrief(ctl.lab.brief);
+        name = 'qlooquest-deduction-brief.json';
+        mime = 'application/json';
+      } else if (fmt === 'csv') {
+        text = labApi.exportCsvBrief(ctl.lab.brief);
+        name = 'qlooquest-deduction-brief.csv';
+        mime = 'text/csv';
+      } else if (fmt === 'md') {
+        text = labApi.exportMarkdownBrief(ctl.lab.brief);
+        name = 'qlooquest-deduction-brief.md';
+        mime = 'text/markdown';
+      } else {
+        return null;
+      }
+      var preview = $('lab-export-preview');
+      if (preview) preview.textContent = text;
+      downloadText(name, text, mime);
+      return text;
+    };
+
+    ctl.labVerifyDemo = function () {
+      var status = $('lab-verify-status');
+      if (!labApi || !ctl.lab.brief) {
+        if (status) status.textContent = 'No brief to verify yet.';
+        return;
+      }
+      var good = labApi.verifyAuditBrief(ctl.lab.brief);
+      var tampered = labApi.tamperAuditBrief(ctl.lab.brief);
+      var bad = labApi.verifyAuditBrief(tampered);
+      var short = ctl.lab.brief.auditDigest.slice(0, 20);
+      if (status) {
+        status.textContent = 'sha256 ' + short + '... verifies ' + (good.ok ? 'clean' : 'FAILED') +
+          '. Mutated copy: ' + (bad.ok ? 'NOT DETECTED' : 'TAMPER DETECTED (' + bad.reason + ')') + '.';
+      }
+    };
+
+    ctl.labRunSelfTests = function () {
+      var summary = $('lab-selftest-summary');
+      var list = $('list-lab-selftests');
+      if (!labApi) return;
+      if (summary) {
+        summary.textContent = 'running';
+        summary.className = 'lab-selftest-summary';
+      }
+      var res;
+      try {
+        res = labApi.runLabSelfTests();
+      } catch (err) {
+        res = { total: 0, passed: 0, ok: false, results: [] };
+      }
+      ctl.lab.selfTest = res;
+      if (summary) {
+        summary.textContent = res.passed + '/' + res.total + ' passing';
+        summary.className = 'lab-selftest-summary ' + (res.ok ? 'pass' : 'fail');
+      }
+      if (list) {
+        list.innerHTML = res.results.map(function (r) {
+          return '<li class="' + (r.ok ? '' : 'lab-test-fail') + '">' +
+            '<span class="lab-test-id">' + esc(r.id) + '</span> ' + esc(r.name) +
+            '<span class="lab-test-detail">' + esc(r.detail) + '</span></li>';
+        }).join('');
+      }
+      return res;
+    };
+
+    ctl.restoreLabHash = function () {
+      if (!labApi || !locationRef || typeof locationRef.hash !== 'string') return false;
+      var decoded;
+      try { decoded = labApi.decodeBookmarkHash(locationRef.hash); } catch (e) { return false; }
+      if (!decoded || !decoded.ok || !decoded.state) return false;
+      var s = decoded.state;
+      var c = labApi.resolveCase(s.c);
+      if (!c) return false;
+      ctl.lab.caseId = c.id;
+      if (c.generated) ctl.lab.genCase = c;
+      ctl.lab.policyId = s.p;
+      ctl.lab.step = Math.max(0, Math.min(6, s.i));
+      ctl.lab.view = s.w;
+      if (c.generated) {
+        ctl.loadGenerated(labApi.seedFromGenId(c.id) || s.s || 1);
+      } else {
+        ctl.loadCase(c.id);
+      }
+      return true;
     };
 
     /* ----- rendering ----- */
@@ -420,6 +891,7 @@
       ctl.renderNetwork();
       ctl.renderApi();
       ctl.renderVerdict();
+      ctl.renderLab();
     };
 
     ctl.bind = function () {
@@ -447,11 +919,71 @@
           ctl.act(d.act, d.w, d.t);
         });
       });
+      if (labApi) ctl.bindLab(on);
+    };
+
+    ctl.bindLab = function (on) {
+      on('select-lab-case', 'change', function (e) { ctl.labSetCase(e.target.value); });
+      on('select-lab-policy', 'change', function (e) { ctl.labSetPolicy(e.target.value); });
+      on('btn-lab-load', 'click', function () { ctl.labLoadToDesk(); });
+      ['matrix', 'charts', 'audit'].forEach(function (v) {
+        on('tab-lab-' + v, 'click', function () { ctl.labSetView(v); });
+      });
+      function caseAt(t) {
+        if (!t) return null;
+        var el = t.closest ? t.closest('tr[data-case]') : t;
+        if (!el) return null;
+        return (el.dataset && el.dataset.case) || (el.getAttribute && el.getAttribute('data-case')) || null;
+      }
+      on('tbody-lab-compare', 'click', function (e) {
+        var id = caseAt(e.target);
+        if (id) ctl.labSetCase(id);
+      });
+      on('tbody-lab-compare', 'keydown', function (e) {
+        var k = e.key || '';
+        if (k !== 'Enter' && k !== ' ') return;
+        var id = caseAt(e.target);
+        if (id) { if (e.preventDefault) e.preventDefault(); ctl.labSetCase(id); }
+      });
+      function markerAt(t) {
+        if (!t) return null;
+        var el = t.closest ? t.closest('[data-act="lab-step"]') : t;
+        if (!el) return null;
+        var pid = (el.dataset && el.dataset.policy) || (el.getAttribute && el.getAttribute('data-policy'));
+        var step = (el.dataset && el.dataset.step) || (el.getAttribute && el.getAttribute('data-step'));
+        if (!pid) return null;
+        return { pid: pid, step: step };
+      }
+      ['svg-lab-entropy', 'svg-lab-posterior'].forEach(function (sid) {
+        var svg = $(sid);
+        if (!svg || !svg.addEventListener) return;
+        svg.addEventListener('click', function (e) {
+          var m = markerAt(e.target);
+          if (m) ctl.labApplyMarker(m.pid, m.step);
+        });
+        svg.addEventListener('keydown', function (e) {
+          var k = e.key || '';
+          if (k !== 'Enter' && k !== ' ') return;
+          var m = markerAt(e.target);
+          if (m) { if (e.preventDefault) e.preventDefault(); ctl.labApplyMarker(m.pid, m.step); }
+        });
+      });
+      on('btn-lab-json', 'click', function () { ctl.labExport('json'); });
+      on('btn-lab-csv', 'click', function () { ctl.labExport('csv'); });
+      on('btn-lab-md', 'click', function () { ctl.labExport('md'); });
+      on('btn-lab-share', 'click', function () { ctl.labShare(); });
+      on('btn-lab-verify', 'click', function () { ctl.labVerifyDemo(); });
+      on('btn-lab-selftest', 'click', function () { ctl.labRunSelfTests(); });
     };
 
     ctl.init = function () {
       ctl.bind();
-      ctl.loadCase(engine.CASES[0].id);
+      var restored = false;
+      if (labApi) {
+        try { restored = ctl.restoreLabHash(); } catch (e) { restored = false; }
+      }
+      if (!restored) ctl.loadCase(engine.CASES[0].id);
+      else ctl.render();
       return ctl;
     };
 
@@ -461,7 +993,11 @@
   var api = { createController: createController, drawNetwork: drawNetwork, layoutNetwork: layoutNetwork, esc: esc, DOMAIN_COLOR: DOMAIN_COLOR };
 
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && window.QlooQuest) {
-    api.app = createController(window.QlooQuest, document).init();
+    var labModule = window.QlooQuestBayesLab || null;
+    api.app = createController(window.QlooQuest, document, {
+      lab: labModule && labModule.createLab ? labModule.createLab(window.QlooQuest) : null,
+      location: window.location
+    }).init();
   }
   return api;
 }));

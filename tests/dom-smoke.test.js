@@ -92,12 +92,13 @@ test('DOM 09: every form control is labelled', () => {
 
 test('DOM 10: the page is zero-dependency, with only local scripts and no CDN', () => {
   const srcs = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(srcs, ['engine.js', 'app.js']);
+  assert.deepEqual(srcs, ['engine.js', 'bayesian-lab.js', 'app.js']);
   assert.ok(!/https?:\/\/[^"' ]*(cdn|unpkg|jsdelivr|googleapis)/i.test(html + css));
 });
 
 test('DOM 11: engine loads before the app, and the stylesheet is linked', () => {
-  assert.ok(html.indexOf('engine.js') < html.indexOf('app.js'));
+  assert.ok(html.indexOf('engine.js') < html.indexOf('bayesian-lab.js'));
+  assert.ok(html.indexOf('bayesian-lab.js') < html.indexOf('app.js'));
   assert.match(html, /<link rel="stylesheet" href="styles.css">/);
 });
 
