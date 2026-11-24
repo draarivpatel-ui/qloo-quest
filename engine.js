@@ -216,7 +216,7 @@
       .filter(function (e) { return skip.indexOf(e.id) === -1; })
       .map(function (e) { return { entity: e, affinity: affinity(profile, e) }; })
       .sort(function (x, y) { return y.affinity - x.affinity || (x.entity.id < y.entity.id ? -1 : 1); })
-      .slice(0, take || 5);
+      .slice(0, take === undefined || take === null ? 5 : Math.max(0, Math.floor(take)));
   }
 
   /* ---------- Agent 1 helpers: clue extraction ---------- */
@@ -309,9 +309,24 @@
     return h;
   }
 
+  /* Evidence is a set: discovering the same fact twice is not new information,
+     so repeated clue ids must not be applied twice (applying the same
+     likelihood vector twice is the classic double-counting fallacy and
+     inflates the posterior toward overconfidence). */
+  function uniqueClueIds(clueIds) {
+    var seen = {};
+    var out = [];
+    (clueIds || []).forEach(function (cid) {
+      if (typeof cid !== 'string' || seen[cid]) return;
+      seen[cid] = true;
+      out.push(cid);
+    });
+    return out;
+  }
+
   function posteriorFor(caseObj, clueIds) {
     var post = caseObj.suspects.map(function () { return 1 / caseObj.suspects.length; });
-    (clueIds || []).forEach(function (cid) {
+    uniqueClueIds(clueIds).forEach(function (cid) {
       var clue = caseObj.clueIndex[cid];
       if (!clue) return;
       var v = clueVector(caseObj, clue);
@@ -340,7 +355,7 @@
     var n = caseObj.suspects.length;
     var post = caseObj.suspects.map(function () { return 1 / n; });
     var steps = [{ clue: null, prior: post.slice(), likelihood: null, posterior: post.slice() }];
-    (clueIds || []).forEach(function (cid) {
+    uniqueClueIds(clueIds).forEach(function (cid) {
       var clue = caseObj.clueIndex[cid];
       if (!clue) return;
       var vec = clueVector(caseObj, clue);
@@ -366,9 +381,10 @@
   // this clue removed. direction names the suspect the clue pushes toward most.
   function clueInfluence(caseObj, clueIds) {
     var n = caseObj.suspects.length;
-    var full = posteriorFor(caseObj, clueIds);
-    return (clueIds || []).map(function (cid) {
-      var without = posteriorFor(caseObj, clueIds.filter(function (x) { return x !== cid; }));
+    var unique = uniqueClueIds(clueIds);
+    var full = posteriorFor(caseObj, unique);
+    return unique.map(function (cid) {
+      var without = posteriorFor(caseObj, unique.filter(function (x) { return x !== cid; }));
       var tv = 0;
       var dir = null, bestShift = -Infinity;
       for (var i = 0; i < n; i += 1) {
@@ -1139,7 +1155,7 @@
     getCase: getCase, generateCase: generateCase, newGame: newGame, ask: ask, remainingTopics: remainingTopics,
     recommendNext: recommendNext, questionRanking: questionRanking, runCrew: runCrew, autoStep: autoStep,
     solveFull: solveFull, topSuspect: topSuspect, posteriorTable: posteriorTable, bayesTrace: bayesTrace,
-    clueInfluence: clueInfluence, explainCase: explainCase, validateCase: validateCase,
+    clueInfluence: clueInfluence, explainCase: explainCase, validateCase: validateCase, uniqueClueIds: uniqueClueIds,
     accuse: accuse, rankFor: rankFor, networkModel: networkModel,
     buildQlooInsightsRequest: buildQlooInsightsRequest, fetchQlooAffinities: fetchQlooAffinities,
     parseQlooResponse: parseQlooResponse, loadSampleTrace: loadSampleTrace
