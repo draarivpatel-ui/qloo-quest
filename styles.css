@@ -37,15 +37,16 @@ body {
 
 .skip {
   position: absolute;
-  left: -999px;
+  left: 8px;
   top: 8px;
+  transform: translateY(-180%);
   background: var(--amber);
   color: #1a1204;
   padding: 8px 14px;
   border-radius: 8px;
   z-index: 10;
 }
-.skip:focus { left: 8px; }
+.skip:focus { transform: none; }
 
 h1, h2, h3 { margin: 0; line-height: 1.15; letter-spacing: -0.01em; }
 h1 { font-size: 1.55rem; }

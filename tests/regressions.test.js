@@ -51,6 +51,15 @@ test('nearestEntities clamps negative, zero and fractional take counts', () => {
 
 /* ---------------- accessibility: skip-link target ---------------- */
 
+test('skip-link hides vertically without living outside the viewport', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  const rule = css.match(/\.skip\s*\{([^}]+)\}/);
+  assert.ok(rule, 'skip-link rule exists');
+  assert.match(rule[1], /left:\s*8px/);
+  assert.match(rule[1], /transform:\s*translateY\(-180%\)/);
+  assert.doesNotMatch(rule[1], /left:\s*-\d/);
+});
+
 test('skip-link target main is focusable so keyboard focus actually moves', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const m = html.match(/<main[^>]*id="main"[^>]*>/);

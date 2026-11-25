@@ -58,7 +58,7 @@ The posterior multiplies a likelihood per clue: `0.03 + 0.97 * affinity^3` for a
 npm test
 ```
 
-This runs `node --test` with no installs: 384 tests in five files. `tests/engine.test.js` (60) covers the graph, extraction, Bayesian model, crew, scoring, generator and connector. `tests/engine-advanced.test.js` (66) stress-tests edge cases of the same engine. `tests/dom-smoke.test.js` (46) checks the markup and drives the controller on a small fake DOM, and also scans every file for dashes, emoji, uppercase kickers and private details. `tests/bayesian-lab.test.js` (162) covers the lab module: hashing, policies, the experiment runner, the comparator matrix, domain breakdowns, the audited brief, the codec and hostile inputs. `tests/lab-dom.test.js` (50) drives the lab UI on the fake DOM, including bookmark restoration.
+This runs `node --test` with no installs: 390 tests in six files. `tests/engine.test.js` (60) covers the graph, extraction, Bayesian model, crew, scoring, generator and connector. `tests/engine-advanced.test.js` (66) stress-tests edge cases of the same engine. `tests/dom-smoke.test.js` (46) checks the markup and drives the controller on a small fake DOM, and also scans every file for dashes, emoji, uppercase kickers and private details. `tests/bayesian-lab.test.js` (162) covers the lab module: hashing, policies, the experiment runner, the comparator matrix, domain breakdowns, the audited brief, the codec and hostile inputs. `tests/lab-dom.test.js` (50) drives the lab UI on the fake DOM, including bookmark restoration. `tests/regressions.test.js` (6) pins the hardening regressions.
 
 ## Verification & authorship
 
