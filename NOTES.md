@@ -23,7 +23,7 @@ Written 2026-10-26 (local clock, checked with `date`). Extended 2026-11-24 with 
 - All 6 curated cases and 30 generated seeds are solved correctly by the crew within the budget (tests 42 and 50).
 - Curated clues are classified by the extractor exactly as the author declared them (test 21).
 - Layout was checked in headless Chrome (throwaway profile) at 1400px wide: the opening state, a mid-game state with four clues plus the sample trace, the accusation dialog, and the solved state with the verdict banner. The first look showed a gap caused by shared grid rows, so the page was restructured into three column wrappers. The verdict banner was moved above the board after the solved screenshot showed it below the fold.
-- 384 Node tests pass across five files: engine (60), engine advanced (66), DOM smoke (46), lab unit (162), lab DOM (50). The in-page lab runner reports 20/20 self-tests passing.
+- 390 Node tests pass across six files: engine (60), engine advanced (66), DOM smoke (46), lab unit (162), lab DOM (50), regressions (6). The in-page lab runner reports 20/20 self-tests passing.
 - Headless Chromium audit (throwaway profile, CDP, real pointer clicks verified with elementFromPoint) at 1440x900 and 390x844: 42/42 checks per pass, covering comparator row clicks, tab switches, SVG step-marker selection, JSON/CSV/Markdown digest parity, tamper verify, the 20/20 self-test runner, a share-link Page.reload restoring case, policy, step and view, and a malformed hash failing closed to the default case. Zero console errors, zero uncaught exceptions, zero external requests, zero horizontal overflow at both widths. The audit is what caught the grid-track overflow above.
 
 ## What is not verified
