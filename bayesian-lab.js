@@ -754,7 +754,7 @@
 
   function csvEscapeCell(value) {
     var s = value === null || value === undefined ? '' : String(value);
-    var formulaStart = /^[\s]*[=+\-@\t\r]/.test(s);
+    var formulaStart = /^[\s=+\-@\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f]/.test(s);
     var needsQuote = /[",\n\r]/.test(s);
     if (formulaStart) s = "'" + s;
     if (needsQuote) s = '"' + s.replace(/"/g, '""') + '"';
@@ -1235,7 +1235,7 @@
     });
 
     rec('csv-formula-escape', 'CSV cells neutralize formula injection', function () {
-      var hostile = ['=CMD()', '+SUM(A1)', '-10+1', '@echo', '\t=1+1', '\r=2+2', ' =x', '\n=CMD()'];
+      var hostile = ['=CMD()', '+SUM(A1)', '-10+1', '@echo', '\t=1+1', '\r=2+2', ' =x', '\n=CMD()', '\u0000=CMD()', '\u200b=CMD()', '\u00ad=CMD()', '\u202e=CMD()'];
       for (var i = 0; i < hostile.length; i += 1) {
         var esc = csvEscapeCell(hostile[i]);
         if (esc.charAt(0) !== "'" && esc.slice(0, 2) !== "\"'") {

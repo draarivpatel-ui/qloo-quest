@@ -567,7 +567,7 @@ test('tamperAuditBrief mutates a copy and leaves the original untouched', () => 
 /* ---------- CSV and exports ---------- */
 
 test('csvEscapeCell neutralizes spreadsheet formula leads', () => {
-  for (const v of ['=CMD()', '+SUM(A1)', '-10+1', '@echo', '\t=1+1', '\r=2+2', ' =x', '\n=CMD()', '   -2+2']) {
+  for (const v of ['=CMD()', '+SUM(A1)', '-10+1', '@echo', '\t=1+1', '\r=2+2', ' =x', '\n=CMD()', '   -2+2', '\u0000=CMD()', '\u001f=CMD()', '\u200b=CMD()', '\u00ad=CMD()', '\u202e=CMD()', ' \u200b=CMD()']) {
     const esc = L.csvEscapeCell(v);
     assert.ok(esc.startsWith("'") || esc.startsWith('"\''), JSON.stringify(v) + ' -> ' + JSON.stringify(esc));
   }
