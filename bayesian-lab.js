@@ -580,12 +580,11 @@
       if (Array.isArray(value)) {
         out = value.map(function (v) { return canonicalize(v, visited); });
       } else {
-        out = {};
+        out = Object.create(null);
         var keys = Object.keys(value).sort();
         for (var i = 0; i < keys.length; i += 1) {
           var k = keys[i];
           if (!Object.prototype.hasOwnProperty.call(value, k)) continue;
-          if (BLOCKED_STATE_KEYS.indexOf(k) >= 0) continue;
           var v = value[k];
           if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
           out[k] = canonicalize(v, visited);
@@ -613,7 +612,7 @@
   }
 
   function stripDigest(brief) {
-    var out = {};
+    var out = Object.create(null);
     var keys = Object.keys(brief);
     for (var i = 0; i < keys.length; i += 1) {
       if (keys[i] !== 'auditDigest' && Object.prototype.hasOwnProperty.call(brief, keys[i])) {
@@ -753,8 +752,12 @@
   /* ---------- Formula-safe CSV + export formats ---------- */
 
   function csvEscapeCell(value) {
-    var s = value === null || value === undefined ? '' : String(value);
-    var formulaStart = /^[\s=+\-@\x00-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f]/.test(s);
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+    var s = String(value);
+    var lead = (s.match(/^[\s\p{Cc}\p{Cf}\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]*/u) || [''])[0];
+    var rest = s.slice(lead.length);
+    var formulaStart = lead.length > 0 || /^[=+\-@]/.test(rest);
     var needsQuote = /[",\n\r]/.test(s);
     if (formulaStart) s = "'" + s;
     if (needsQuote) s = '"' + s.replace(/"/g, '""') + '"';
