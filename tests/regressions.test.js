@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Q = require('../engine.js');
+const L = require('../bayesian-lab.js');
 
 /* ---------------- Bayesian evidence double-counting ---------------- */
 
@@ -47,6 +48,24 @@ test('nearestEntities clamps negative, zero and fractional take counts', () => {
   assert.equal(Q.nearestEntities(prof, -5, culprit.likes).length, 0);
   const three = Q.nearestEntities(prof, 3, culprit.likes);
   assert.equal(Q.nearestEntities(prof, 3.7, culprit.likes).length, three.length);
+});
+
+/* ---------------- canonical JSON hostile depth and cycles ---------------- */
+
+test('canonicalJson fails closed on cyclic and deeply nested briefs', () => {
+  const cyclic = { format: L.BRIEF_FORMAT, auditDigest: '0'.repeat(64) };
+  cyclic.self = cyclic;
+  assert.throws(() => L.canonicalJson(cyclic), /cyclic structure/);
+  assert.equal(L.verifyAuditBrief(cyclic).ok, false);
+  assert.equal(L.verifyAuditBrief(cyclic).reason, 'PAYLOAD_UNSAFE');
+
+  let deep = { end: true };
+  for (let i = 0; i < 5000; i += 1) deep = { next: deep };
+  assert.throws(() => L.canonicalJson(deep), /depth limit/);
+  const brief = Object.assign({}, deep, { auditDigest: '0'.repeat(64) });
+  const res = L.verifyAuditBrief(brief);
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'PAYLOAD_UNSAFE');
 });
 
 /* ---------------- accessibility: skip-link target ---------------- */

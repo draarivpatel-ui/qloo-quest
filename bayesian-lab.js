@@ -568,17 +568,21 @@
 
   /* ---------- Canonical JSON, digest, audited brief ---------- */
 
-  function canonicalize(value, seen) {
+  var CANONICAL_MAX_DEPTH = 80;
+
+  function canonicalize(value, seen, depth) {
     if (value === null || typeof value === 'boolean') return value;
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
     if (typeof value === 'string') return value;
     if (typeof value === 'object') {
+      var level = depth || 0;
+      if (level >= CANONICAL_MAX_DEPTH) throw new TypeError('canonicalize depth limit exceeded');
       var visited = seen || new Set();
-      if (visited.has(value)) return null;
+      if (visited.has(value)) throw new TypeError('canonicalize cyclic structure');
       visited.add(value);
       var out;
       if (Array.isArray(value)) {
-        out = value.map(function (v) { return canonicalize(v, visited); });
+        out = value.map(function (v) { return canonicalize(v, visited, level + 1); });
       } else {
         out = Object.create(null);
         var keys = Object.keys(value).sort();
@@ -587,7 +591,7 @@
           if (!Object.prototype.hasOwnProperty.call(value, k)) continue;
           var v = value[k];
           if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
-          out[k] = canonicalize(v, visited);
+          out[k] = canonicalize(v, visited, level + 1);
         }
       }
       visited.delete(value);
@@ -721,7 +725,12 @@
         actualDigest: typeof brief.auditDigest === 'string' ? brief.auditDigest : null
       };
     }
-    var expected = digestOfPayload(stripDigest(brief));
+    var expected = null;
+    try {
+      expected = digestOfPayload(stripDigest(brief));
+    } catch (e) {
+      return { ok: false, reason: 'PAYLOAD_UNSAFE', expectedDigest: null, actualDigest: brief.auditDigest };
+    }
     return {
       ok: expected === brief.auditDigest,
       reason: expected === brief.auditDigest ? 'OK' : 'DIGEST_MISMATCH',
