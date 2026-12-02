@@ -2,7 +2,7 @@
 
 An agentic cultural mystery and taste-detective game. You interrogate witnesses, collect clues about what a hidden person loves across artists, movies, places, books and brands, and a three-agent detective crew weighs the suspects while you decide whom to accuse and in which city they live.
 
-Live demo: https://aariv.me/qloo-quest/
+Live demo: https://aariv.xyz/qloo-quest/
 
 This is a second entry for the Qloo Agentic Hackathon. It targets the idea that taste is a cross-domain signal: someone who loves a minimalist Berlin club and a modular synth brand probably also reads a certain kind of book.
 
