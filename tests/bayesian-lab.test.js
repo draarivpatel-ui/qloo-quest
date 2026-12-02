@@ -910,3 +910,11 @@ for (const pid of L.POLICY_IDS) {
     assert.equal(new Set(order.map((d) => d.witness.id + ':' + d.topic.id)).size, total);
   });
 }
+
+test('runPolicyExperiment fails closed on a malformed case object', () => {
+  const broken = JSON.parse(JSON.stringify(Q.getCase(CASE0)));
+  broken.witnesses = [{ id: 'w1', name: 'Broken', role: 'fixture', topics: [null] }];
+  const run = lab.runPolicyExperiment(broken, 'sequential-order', {});
+  assert.equal(run.ok, false);
+  assert.equal(run.reason, 'INVALID_CASE');
+});

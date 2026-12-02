@@ -990,7 +990,7 @@
     });
     var fullInfo = { winner: null, culprit: c.culprit || null, solvable: false, topProbability: 0, margin: 0 };
     if (suspects.length) {
-      var full = posteriorFor({ suspects: suspects, clueIndex: clueIndex }, clues.map(function (k) { return k && k.id; }));
+      var full = posteriorFor({ suspects: suspects, clueIndex: clueIndex, crimeHub: c.crimeHub }, clues.map(function (k) { return k && k.id; }));
       var best = 0;
       for (var i = 1; i < full.length; i += 1) if (full[i] > full[best]) best = i;
       var ranked = full.slice().sort(function (a, b) { return b - a; });
@@ -1041,6 +1041,8 @@
     }
     var culprit = c.suspects.filter(function (s) { return s.id === c.culprit; })[0];
     if (!culprit) return { ok: false, reason: 'no-culprit' };
+    var named = c.suspects.filter(function (s) { return s.id === suspectId; })[0];
+    if (!named) return { ok: false, reason: 'unknown-suspect' };
     var personaOk = suspectId === c.culprit;
     var cityOk = hubId === culprit.hub;
     var score = 1000 + (state.budget - state.spent) * 120 + (personaOk ? 800 : 0) + (cityOk ? 400 : 0) - (personaOk ? 0 : 500);

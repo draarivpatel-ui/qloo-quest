@@ -181,6 +181,11 @@
     if (!caseObj || !Array.isArray(caseObj.suspects) || !caseObj.suspects.length) {
       return emptyRun(caseRef, policyId, 'INVALID_CASE');
     }
+    var validation = null;
+    try { validation = engine.validateCase(caseObj); } catch (e) { validation = null; }
+    if (!validation || validation.ok !== true) {
+      return emptyRun(caseRef, policyId, 'INVALID_CASE');
+    }
     var o = isPlainObject(opts) ? opts : {};
     var seed = Number.isSafeInteger(o.seed) ? o.seed >>> 0 : engine.hashString(caseObj.id);
     var budget = Math.max(0, Math.min(MAX_INQUIRY_STEP, caseObj.budget || 0));

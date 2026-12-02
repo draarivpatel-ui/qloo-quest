@@ -694,3 +694,27 @@ test('Advanced 66: a topic with a missing clue cannot be asked or crash the rank
   const rec = E.recommendNext(s);
   assert.ok(rec);
 });
+
+test('Advanced 67: validateCase full-information arithmetic uses the real crime hub', () => {
+  const c = JSON.parse(JSON.stringify(E.CASES[0]));
+  c.crimeHub = 'seattle';
+  const ids = c.clues.map((k) => k.id);
+  const direct = E.posteriorFor(c, ids);
+  let best = 0;
+  for (let i = 1; i < direct.length; i += 1) if (direct[i] > direct[best]) best = i;
+  const info = E.validateCase(c).fullInformation;
+  assert.equal(info.winner, c.suspects[best].id);
+  assert.equal(info.topProbability, E.round(direct[best], 6));
+});
+
+test('Advanced 68: accusation rejects an unknown suspect without closing the case', () => {
+  const s = E.newGame(E.CASES[0]);
+  grant(s, 4);
+  const before = s.over;
+  const verdict = E.accuse(s, 'nobody', E.CASES[0].suspects[0].hub);
+  assert.equal(before, false);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.reason, 'unknown-suspect');
+  assert.equal(s.over, false);
+  assert.equal(s.verdict, null);
+});
