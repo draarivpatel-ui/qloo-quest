@@ -13,7 +13,7 @@ This is a second entry for the Qloo Agentic Hackathon. It targets the idea that 
 3. Watch the suspect probability matrix move and the taste network grow on the canvas.
 4. Press "Make an accusation", choose the persona and their home city.
 
-Judge shortcuts in the header: "Auto-Step Agent Deduction" runs the crew and asks its recommended question, "Solve Full Case" lets the crew finish and accuse, "Load Sample API Trace" replays a synthetic Qloo-shaped response into the trace.
+Judge shortcuts in the header: "Auto-Step Agent Deduction" runs the crew and asks its recommended question, "Solve Full Case" lets the crew finish and accuse, "Load Sample API Trace" replays a synthetic Qloo-shaped response into the trace. The above-the-fold "Run 30s Judge Demo" button resets to the opening case, drives real `newGame`, `autoStep` and `solveFull` calls, and reports the computed entropy, lead probability, verdict, score, rank and agent trace count in an accessible live proof card.
 
 ## Architecture
 

@@ -110,6 +110,31 @@ select { min-width: 220px; }
 
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 
+.quest-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) auto minmax(280px, 0.9fr);
+  gap: 14px 18px;
+  align-items: center;
+  margin: 18px clamp(14px, 3vw, 32px) 0;
+  padding: 16px 18px;
+  border: 1px solid var(--teal);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(61, 224, 197, 0.12), rgba(255, 180, 84, 0.08));
+}
+.problem-copy { margin: 0; color: #d8e3f5; }
+.problem-copy strong { color: var(--teal); }
+.demo-proof {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(10, 14, 22, 0.66);
+  font-size: 0.86rem;
+}
+.demo-proof strong { color: var(--amber); }
+.demo-proof span { font-variant-numeric: tabular-nums; }
+
 .board {
   display: grid;
   grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(280px, 360px);
@@ -307,6 +332,7 @@ legend { color: var(--muted); padding: 0 6px; font-size: 0.82rem; }
 @media (max-width: 1100px) {
   .top { grid-template-columns: 1fr; }
   .judge { justify-content: flex-start; }
+  .quest-hero { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -497,7 +523,7 @@ legend { color: var(--muted); padding: 0 6px; font-size: 0.82rem; }
     border-color: #777 !important;
   }
   a { color: inherit !important; text-decoration: none !important; }
-  .skip, .skip-link, nav, button, input, select, textarea, .controls, .judge, .lab-controls, .lab-tabs, .dlg-actions { display: none !important; }
+  .skip, .skip-link, nav, button, input, select, textarea, .controls, .judge, .lab-controls, .lab-tabs, .dlg-actions, .quest-hero { display: none !important; }
   main, .board, .col, .lab-shell, .lab-panel, .lab-view {
     display: block !important;
     width: auto !important;
