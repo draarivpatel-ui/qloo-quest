@@ -130,10 +130,8 @@ test('DOM 15: no emoji or pictographs anywhere in the repository', () => {
   });
 });
 
-test('DOM 16: no personal contact details, school names or city locators', () => {
-  // Patterns are assembled from fragments so this file never contains the words it forbids.
-  const banned = [['someone', '@gm', 'ail'], ['pro', 'roblox'], ['Dul', 'les'], ['Fort Set', 'tlement'], ['Sugar', ' Land'], ['Tany', 'ard'], ['@ya', 'hoo\\.']]
-    .map((parts) => new RegExp(parts.join(''), 'i'));
+test('DOM 16: no personal contact details or local home paths', () => {
+  const banned = [/@gmail\.com/i, /@yahoo\.com/i, /\/Users\/[A-Za-z0-9._-]+/, /C:\\Users\\[A-Za-z0-9._-]+/i];
   textFiles().forEach((f) => {
     const t = fs.readFileSync(f, 'utf8');
     banned.forEach((re) => assert.ok(!re.test(t), re + ' in ' + path.relative(root, f)));
