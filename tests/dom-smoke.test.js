@@ -57,7 +57,7 @@ test('DOM 03: title and description meta are present and descriptive', () => {
 test('DOM 04: OpenGraph and Twitter tags are complete', () => {
   assert.match(html, /property="og:title"/);
   assert.match(html, /property="og:description"/);
-  assert.match(html, /property="og:url" content="https:\/\/aariv\.me\/qloo-quest\/"/);
+  assert.match(html, /property="og:url" content="https:\/\/aariv\.xyz\/qloo-quest\/"/);
   assert.match(html, /name="twitter:card"/);
 });
 
